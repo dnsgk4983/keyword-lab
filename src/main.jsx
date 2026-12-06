@@ -73,7 +73,21 @@ function App() {
         try {
             let body;
             if (import.meta.env.MODE === 'pages') {
-                body = await research_on_pages(subject, searched, controller.signal);
+                const api = import.meta.env.VITE_RESEARCH_API_URL;
+                if (api) {
+                    try {
+                        const url = new URL(api);
+                        if (url.protocol !== 'https:') throw Error('Insecure API');
+                        url.search = query;
+                        const timeout = AbortSignal.timeout(9000);
+                        const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.any([timeout, controller.signal]) });
+                        if (!response.ok) throw Error('API unavailable');
+                        const result = await response.json();
+                        if (!Array.isArray(result.groups)) throw Error('Invalid results');
+                        body = result;
+                    } catch {}
+                }
+                if (!body && !controller.signal.aborted) body = await research_on_pages(subject, searched, controller.signal);
             } else {
                 const response = await fetch('/api/research?' + query, { signal: controller.signal });
                 if (!response.ok) throw Error('API unavailable');

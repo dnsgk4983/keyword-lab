@@ -24,6 +24,8 @@ jobs:
             - run: npm ci
             - run: npm test
             - run: npm run build:pages
+              env:
+                  VITE_RESEARCH_API_URL: ${{ vars.VITE_RESEARCH_API_URL }}
             - name: 배포 파일 확인
               run: |
                   node --input-type=module <<'NODE'

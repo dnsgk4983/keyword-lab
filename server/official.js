@@ -25,6 +25,13 @@ function lookup_key(value) {
 const profiles = new Map(roster.flatMap((row) => [row[1], ...row[5]].map((alias) => [lookup_key(alias), row])));
 const fan_url = 'https://d.namu.moe/w/토키노%20메리';
 const video_url = 'https://www.youtube.com/watch?v=q4ABdGflPbc';
+const molala_birthday = {
+    title: '모라라 · Night Dancer 생일 기념 커버',
+    description: '모라라 본인 음악 채널의 영상 설명에 생일이 7월 7일이라고 적혀 있어요.',
+    url: 'https://www.youtube.com/watch?v=XVqUV4Fy5Nk',
+    label: '본인 영상 · YouTube',
+    terms: ['7월 7일']
+};
 
 const fields = [
     ['생일', ['생일', '생년월일', 'birthday'], 2],
@@ -34,7 +41,11 @@ const fields = [
 
 export function curated_sources(target, keyword) {
     const topic = lookup_key(keyword);
-    const member = profiles.get(lookup_key(target));
+    const key = lookup_key(target);
+    if (['모라라', 'molala', 'morara'].includes(key) && ['개요', '생일', '생년월일', 'birthday'].includes(topic)) {
+        return [molala_birthday];
+    }
+    const member = profiles.get(key);
     const broadcasts = broadcast_sources(target, keyword);
     if (broadcasts.length) return broadcasts;
     if (!member) return [];

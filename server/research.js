@@ -19,6 +19,24 @@ function safe_result(title, description, url) {
     }
 }
 
+const candidate_key = (value) => normalize_query(value).toLowerCase().replace(/[\s·-]/gu, '');
+
+async function brave_rows(query, key, fetch_fn) {
+    const url = new URL('https://api.search.brave.com/res/v1/web/search');
+    url.search = new URLSearchParams({ q: query, count: '12', search_lang: 'ko', country: 'KR' });
+    const response = await fetch_fn(url, {
+        headers: { Accept: 'application/json', 'X-Subscription-Token': key },
+        signal: AbortSignal.timeout(7500)
+    });
+    if (!response.ok) throw Error('Search unavailable');
+    const data = await response.json();
+    if (!Array.isArray(data.web?.results)) {
+        if (data.error) throw Error('Search unavailable');
+        return [];
+    }
+    return data.web.results.map((item) => safe_result(item.title, item.description, item.url)).filter(Boolean);
+}
+
 export function create_research_handler({ key, fetch_fn = fetch } = {}) {
     return async (req, res) => {
         const send = (status, body) => {
@@ -33,40 +51,57 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
         if (!target || target.length > 90) {
             return send(400, { error: '대상과 키워드를 입력해 주세요.' });
         }
-        const provider = key ? 'Brave Search' : '한국어 위키백과';
+        let web_ok = false;
         const names_task = keywords.includes('개요') ? discover_public_names(target, { fetch_fn }) : null;
         const groups = await Promise.all(keywords.map(async (keyword) => {
             const query = '"' + target.replaceAll('"', '') + '"' + (keyword === '개요' ? '' : ' ' + keyword);
             const official = curated_sources(target, keyword);
             if (keyword === '개요') {
-                const items = [...official, ...(await names_task)];
+                const fallback = await names_task;
+                let web = [];
+                if (key) {
+                    try {
+                        const rows = await brave_rows(query, key, fetch_fn);
+                        const match = candidate_key(target);
+                        web = rows.filter(({ title, description }) => candidate_key(title + ' ' + description).includes(match))
+                            .map((row) => ({ ...row, label: row.label + ' · 이름 후보' }));
+                        web_ok = true;
+                    } catch {}
+                }
+                const items = [...new Map([...official, ...fallback, ...web].map((row) => [row.url, row])).values()];
                 return { keyword, status: items.length ? 'matches' : 'empty', items };
             }
+            let rows = [];
             try {
                 const wiki = new URL('https://ko.wikipedia.org/w/api.php');
                 wiki.search = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '5', format: 'json' });
-                const brave = new URL('https://api.search.brave.com/res/v1/web/search');
-                brave.search = new URLSearchParams({ q: query, count: '5', search_lang: 'ko' });
-                const response = await fetch_fn(key ? brave : wiki, {
-                    headers: key ? { Accept: 'application/json', 'X-Subscription-Token': key }
-                        : { Accept: 'application/json', 'User-Agent': 'KeywordLabLocal/0.1 (public research prototype)' },
+                if (key) {
+                    try {
+                        const web = await brave_rows(query, key, fetch_fn);
+                        const match = candidate_key(target);
+                        rows = web.filter(({ title, description }) => candidate_key(title + ' ' + description).includes(match));
+                        web_ok = true;
+                    } catch {}
+                }
+                const response = await fetch_fn(wiki, {
+                    headers: { Accept: 'application/json', 'User-Agent': 'KeywordLab/0.1 (public research)' },
                     signal: AbortSignal.timeout(7500)
                 });
-                if (!response.ok) throw Error('Search unavailable');
-                const data = await response.json();
-                if (data.error) throw Error('Search unavailable');
-                const rows = key ? (data.web?.results ?? []).map((x) => safe_result(x.title, x.description, x.url))
-                    : (data.query?.search ?? []).map((x) => safe_result(x.title, x.snippet, 'https://ko.wikipedia.org/?curid=' + x.pageid));
+                const data = response.ok ? await response.json() : {};
+                if (!response.ok && !rows.length) throw Error('Search unavailable');
+                rows.push(...(data.query?.search ?? []).map((x) => safe_result(x.title, x.snippet, 'https://ko.wikipedia.org/?curid=' + x.pageid)));
                 const items = [...new Map([...official, ...rows].filter(Boolean).map((row) => [row.url, row])).values()];
                 return { keyword, status: items.length ? 'matches' : 'empty', items };
             } catch {
-                return { keyword, status: official.length ? 'matches' : 'unavailable', items: official };
+                const items = [...new Map([...official, ...rows].map((row) => [row.url, row])).values()];
+                return { keyword, status: items.length ? 'matches' : 'unavailable', items };
             }
         }));
         const name_candidates = !names_task && groups.some((group) => !group.items.length)
             ? await discover_public_names(target, { fetch_fn })
             : [];
         const has_broadcasts = groups.some(({ items }) => items.some(({ category }) => category));
+        const provider = web_ok ? '공개 웹(Brave) · 위키미디어' : '위키미디어';
         return send(200, { provider, groups, name_candidates, has_broadcasts });
     };
 }
