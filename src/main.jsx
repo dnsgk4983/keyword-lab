@@ -1,0 +1,210 @@
+import React, { useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { normalize_query, parse_keywords, source_links } from '../shared/query.js';
+import './styles.scss';
+
+const suggested = ['생일', '좋아하는 것', '싫어하는 것'];
+const history_key = 'keyword_lab_recents_v1';
+
+function read_history() {
+    try {
+        const found = JSON.parse(localStorage.getItem(history_key) || '[]');
+        return Array.isArray(found) ? found.slice(0, 8) : [];
+    } catch {
+        return [];
+    }
+}
+
+function save_history(rows) {
+    try {
+        if (rows.length) {
+            localStorage.setItem(history_key, JSON.stringify(rows));
+        } else {
+            localStorage.removeItem(history_key);
+        }
+    } catch {}
+}
+
+function history_id(row) {
+    return JSON.stringify([row.target, row.keywords]);
+}
+
+function App() {
+    const [target, set_target] = useState('');
+    const [keyword_text, set_keyword_text] = useState('');
+    const [history, set_history] = useState(read_history);
+    const [history_notice, set_history_notice] = useState('');
+    const history_ref = useRef(null);
+    const [active, set_active] = useState(null);
+    const [busy, set_busy] = useState(false);
+    const [notice, set_notice] = useState('');
+    const running = useRef(null);
+    const results_ref = useRef(null);
+    const keywords = parse_keywords(keyword_text);
+
+    async function submit(event) {
+        event.preventDefault();
+        const subject = normalize_query(target);
+        if (!subject || !keywords.length) return;
+        running.current?.abort();
+        const controller = new AbortController();
+        running.current = controller;
+        const next = { target: subject, keywords };
+        const unique = [next, ...history.filter((row) => row.target !== subject || row.keywords.join() !== keywords.join())].slice(0, 8);
+        set_history(unique);
+        save_history(unique);
+        set_history_notice('');
+        set_busy(true);
+        set_notice('');
+        set_active({ ...next, groups: [] });
+        const query = new URLSearchParams({ target: subject });
+        keywords.forEach((term) => query.append('keyword', term));
+        try {
+            const response = await fetch('/api/research?' + query, { signal: controller.signal });
+            if (!response.ok) throw Error('API unavailable');
+            const body = await response.json();
+            if (!controller.signal.aborted) set_active({ ...next, ...body });
+        } catch {
+            if (!controller.signal.aborted) set_notice('자동 수집 서버에 연결하지 못했어요. 아래 검색 링크로 원문을 찾을 수 있어요.');
+        } finally {
+            if (!controller.signal.aborted) {
+                set_busy(false);
+                if (window.matchMedia('(max-width: 710px)').matches) { setTimeout(() => results_ref.current?.scrollIntoView({ block: 'start' }), 0); }
+            }
+        }
+    }
+
+    function delete_history(index) {
+        const updated = index === undefined ? [] : history.filter((_, position) => position !== index);
+        set_history(updated);
+        save_history(updated);
+        set_history_notice(updated.length ? '검색 기록을 삭제했어요.' : '최근 검색 기록이 없어요.');
+        requestAnimationFrame(() => {
+            const buttons = history_ref.current?.querySelectorAll('.remove_recent');
+            const next = buttons?.[Math.min(index ?? 0, buttons.length - 1)];
+            (next ?? history_ref.current)?.focus({ preventScroll: true });
+        });
+    }
+
+    function jump_to_result(event, index) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const id = 'result_' + index;
+        const section = document.getElementById(id);
+        if (!section) return;
+        event.preventDefault();
+        if (window.location.hash !== '#' + id) {
+            window.history.pushState(null, '', '#' + id);
+        }
+        section.focus({ preventScroll: true });
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        section.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+    }
+
+    function use_example() {
+        set_target('토키노 메리');
+        set_keyword_text(suggested.join(', '));
+    }
+
+    const group_for = (term) => active?.groups.find((group) => group.keyword === term);
+    const source_count = active?.groups.reduce((sum, group) => sum + group.items.length, 0) ?? 0;
+
+    return (
+        <div className="lab">
+            <header className="masthead">
+                <div className="brand_mark" aria-hidden="true">KL</div>
+                <span>Keyword Lab</span>
+                <small>캐릭터 리서치</small>
+            </header>
+            <main>
+                <section className="intro">
+                    <p className="eyebrow">CHARACTER INDEX</p>
+                    <h1>캐릭터 키워드 탐색</h1>
+                    <p className="intro_body">이름과 궁금한 키워드를 넣고, 공식 자료와 참고 자료를 나눠 보세요.</p>
+                </section>
+                <div className="query_stack">
+                    <form className="research_form" onSubmit={submit}>
+                        <div className="form_top">
+                            <h2>검색 조건</h2>
+                            <button className="quiet" type="button" onClick={use_example}>메리 예시</button>
+                        </div>
+                        <label htmlFor="target">캐릭터</label>
+                        <input id="target" value={target} onChange={(event) => set_target(event.target.value)} placeholder="이름 또는 활동명" maxLength={90} required />
+                        <label htmlFor="keywords">키워드 <small>{keywords.length}/6 · 쉼표로 구분</small></label>
+                        <textarea id="keywords" value={keyword_text} onChange={(event) => set_keyword_text(event.target.value)} placeholder="생일, 좋아하는 것, 싫어하는 것" rows={3} maxLength={450} required />
+                        {!!keywords.length && <div className="chips" aria-label="입력한 키워드">{keywords.map((term) => <span key={term}>{term}</span>)}</div>}
+                        <button className={'run' + (busy ? ' is_searching' : '')} disabled={busy || !normalize_query(target) || !keywords.length}>
+                            {busy && <span className="search_spinner" aria-hidden="true" />}
+                            {busy ? '키워드 검색 중…' : '키워드 검색'}
+                        </button>
+                    </form>
+                    {(history.length > 0 || history_notice) && <section className="history" ref={history_ref} tabIndex={-1} aria-label="최근 검색">
+                        <div className="history_head">
+                            <h2>최근 검색</h2>
+                            {history.length > 0 && <button className="clear_history" type="button" onClick={() => delete_history()}>전체 삭제</button>}
+                        </div>
+                        {history.length > 0 && <ul className="recent_list">
+                            {history.map((row, index) => <li className="recent_row" key={history_id(row)}>
+                                <button className="recent" onClick={() => {
+                                    set_target(row.target);
+                                    set_keyword_text(row.keywords.join(', '));
+                                    document.getElementById('target')?.focus();
+                                }} type="button">
+                                    <strong>{row.target}</strong>
+                                    <span>{row.keywords.join(' · ')}</span>
+                                </button>
+                                <button className="remove_recent" type="button" aria-label={row.target + ' · ' + row.keywords.join(', ') + ' 검색 기록 삭제'} onClick={() => delete_history(index)}>삭제</button>
+                            </li>)}
+                        </ul>}
+                        <p className={history.length ? 'visually_hidden' : 'muted'} role="status">{history_notice}</p>
+                    </section>}
+                </div>
+                <section ref={results_ref} className={'results' + (active ? '' : ' empty_board')} aria-busy={busy} aria-label="검색 결과">
+                    <div className="results_head">
+                        <p className="eyebrow">SOURCE INDEX</p>
+                        <h2>{active?.target ?? '검색 결과'}</h2>
+                        <p className="muted" role="status">{!active ? '검색하면 여기에 키워드별 출처가 표시돼요.'
+                            : busy ? '키워드별 출처를 찾고 있어요.'
+                            : notice || (active.keywords.length + '개 키워드 · 자료 ' + source_count + '건 · 자동 검색: ' + active.provider)}</p>
+                    </div>
+                    <div className="search_track" aria-hidden="true">{busy && <span />}</div>
+                    {active && <>
+                        <nav className="result_index" aria-label="결과 바로가기">
+                            {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
+                        </nav>
+                        <div className="result_list">
+                            {active.keywords.map((term, index) => {
+                                const group = group_for(term);
+                                return <article className="result_group" key={term} id={'result_' + index} tabIndex={-1}>
+                                    <div className="group_title">
+                                        <h3>{term}</h3>
+                                        <span className="result_badge">{busy ? '검색 중' : group?.items.length ? '자료 ' + group.items.length + '건' : group?.status === 'empty' ? '자료 없음' : '검색 실패'}</span>
+                                    </div>
+                                    {group?.items.length ? <ul>{group.items.map((item) => <li key={item.url}>
+                                        <small>{item.label}</small>
+                                        <h4>{item.title}</h4>
+                                        <p>{item.description}</p>
+                                        <a className="source_open" href={item.url} target="_blank" rel="noreferrer"
+                                            aria-label={item.title + ' 원문 열기 (새 탭)'}>
+                                            {item.label.includes('영상') ? '영상 열기' : '원문 열기'}
+                                            <span>새 탭</span>
+                                        </a>
+                                    </li>)}</ul> : !busy && <p className="muted">{group?.status === 'empty' ? '현재 검색 범위에서 자료를 찾지 못했어요.' : '자동 검색을 완료하지 못했어요.'}</p>}
+                                    <div className="external_search">
+                                        <p>다른 사이트에서 검색 <small>새 탭</small></p>
+                                        <div className="links" role="group" aria-label={term + ' 직접 검색'}>
+                                            {source_links(active.target, term).map((source) => <a key={source.name} href={source.url} target="_blank" rel="noreferrer"
+                                                aria-label={term + ' · ' + source.name + '에서 검색 (새 탭)'}>{source.name === '웹' ? 'Google' : source.name}</a>)}
+                                        </div>
+                                    </div>
+                                </article>;
+                            })}
+                        </div>
+                    </>}
+                </section>
+            </main>
+        </div>
+    );
+}
+
+
+createRoot(document.getElementById('root')).render(<App />);
