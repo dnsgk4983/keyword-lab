@@ -52,54 +52,37 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
             return send(400, { error: '대상과 키워드를 입력해 주세요.' });
         }
         let web_ok = false;
-        const names_task = keywords.includes('개요') ? discover_public_names(target, { fetch_fn }) : null;
+        const needs_name = keywords.includes('개요');
+        const names_task = needs_name || key ? discover_public_names(target, { fetch_fn }) : null;
+        const match = candidate_key(target);
         const groups = await Promise.all(keywords.map(async (keyword) => {
-            const query = '"' + target.replaceAll('"', '') + '"' + (keyword === '개요' ? '' : ' ' + keyword);
+            const overview = keyword === '개요';
+            const query = '"' + target.replaceAll('"', '') + '"' + (overview ? '' : ' ' + keyword);
             const official = curated_sources(target, keyword);
-            if (keyword === '개요') {
-                const fallback = await names_task;
-                let web = [];
-                if (key) {
-                    try {
-                        const rows = await brave_rows(query, key, fetch_fn);
-                        const match = candidate_key(target);
-                        web = rows.filter(({ title, description }) => candidate_key(title + ' ' + description).includes(match))
-                            .map((row) => ({ ...row, label: row.label + ' · 이름 후보' }));
-                        web_ok = true;
-                    } catch {}
-                }
-                const items = [...new Map([...official, ...fallback, ...web].map((row) => [row.url, row])).values()];
-                return { keyword, status: items.length ? 'matches' : 'empty', items };
-            }
-            let rows = [];
-            try {
+            const web_task = key ? brave_rows(query, key, fetch_fn).then((rows) => {
+                web_ok = true;
+                const matched = rows.filter(({ title, description }) => candidate_key(title + ' ' + description).includes(match));
+                return overview ? matched.map((row) => ({ ...row, label: row.label + ' · 이름 후보' })) : matched;
+            }).catch(() => null) : null;
+            const wiki_task = overview ? names_task : (async () => {
                 const wiki = new URL('https://ko.wikipedia.org/w/api.php');
                 wiki.search = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '5', format: 'json' });
-                if (key) {
-                    try {
-                        const web = await brave_rows(query, key, fetch_fn);
-                        const match = candidate_key(target);
-                        rows = web.filter(({ title, description }) => candidate_key(title + ' ' + description).includes(match));
-                        web_ok = true;
-                    } catch {}
-                }
                 const response = await fetch_fn(wiki, {
                     headers: { Accept: 'application/json', 'User-Agent': 'KeywordLab/0.1 (public research)' },
                     signal: AbortSignal.timeout(7500)
                 });
-                const data = response.ok ? await response.json() : {};
-                if (!response.ok && !rows.length) throw Error('Search unavailable');
-                rows.push(...(data.query?.search ?? []).map((x) => safe_result(x.title, x.snippet, 'https://ko.wikipedia.org/?curid=' + x.pageid)));
-                const items = [...new Map([...official, ...rows].filter(Boolean).map((row) => [row.url, row])).values()];
-                return { keyword, status: items.length ? 'matches' : 'empty', items };
-            } catch {
-                const items = [...new Map([...official, ...rows].map((row) => [row.url, row])).values()];
-                return { keyword, status: items.length ? 'matches' : 'unavailable', items };
-            }
+                if (!response.ok) throw Error('Search unavailable');
+                const data = await response.json();
+                if (!Array.isArray(data.query?.search)) throw Error('Search unavailable');
+                return data.query.search.filter((x) => Number.isSafeInteger(x.pageid))
+                    .map((x) => safe_result(x.title, x.snippet, 'https://ko.wikipedia.org/?curid=' + x.pageid)).filter(Boolean);
+            })().catch(() => null);
+            const [wiki, web] = await Promise.all([wiki_task, web_task]);
+            const items = [...new Map([...official, ...(wiki ?? []), ...(web ?? [])].map((row) => [row.url, row])).values()];
+            return { keyword, status: items.length ? 'matches' : wiki || web ? 'empty' : 'unavailable', items };
         }));
-        const name_candidates = !names_task && groups.some((group) => !group.items.length)
-            ? await discover_public_names(target, { fetch_fn })
-            : [];
+        const name_candidates = !needs_name && groups.some((group) => !group.items.length)
+            ? await (names_task ?? discover_public_names(target, { fetch_fn })) : [];
         const has_broadcasts = groups.some(({ items }) => items.some(({ category }) => category));
         const provider = web_ok ? '공개 웹(Brave) · 위키미디어' : '위키미디어';
         return send(200, { provider, groups, name_candidates, has_broadcasts });

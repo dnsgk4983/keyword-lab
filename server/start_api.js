@@ -28,7 +28,8 @@ const server = createServer((req, res) => {
         started_at = Date.now();
         budget = 60;
     }
-    const cost = Math.max(1, Math.min(6, url.searchParams.getAll('keyword').length));
+    const keywords = url.searchParams.getAll('keyword');
+    const cost = !keywords.length || keywords.includes('개요') ? 8 : Math.min(6, keywords.length);
     if (budget < cost) return reply(429, { error: '잠시 후 다시 검색해 주세요.' });
     budget -= cost;
     handle(req, res).catch(() => {
