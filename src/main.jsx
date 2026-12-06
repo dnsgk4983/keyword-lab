@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { normalize_query, parse_keywords, source_links } from '../shared/query.js';
+import RelationMap from './relation_map.jsx';
 import './styles.scss';
 
 const suggested = ['생일', '좋아하는 것', '싫어하는 것'];
@@ -168,6 +169,7 @@ function App() {
                     </div>
                     <div className="search_track" aria-hidden="true">{busy && <span />}</div>
                     {active && <>
+                        {!busy && !notice && <RelationMap target={active.target} groups={active.groups} />}
                         <nav className="result_index" aria-label="결과 바로가기">
                             {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
                         </nav>
