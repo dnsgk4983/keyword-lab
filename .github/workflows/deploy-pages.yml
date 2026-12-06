@@ -1,0 +1,50 @@
+name: 키워드랩 페이지 배포
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: keyword-lab-pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+                  cache: npm
+            - run: npm ci
+            - run: npm test
+            - run: npm run build:pages
+            - name: 배포 파일 확인
+              run: |
+                  node --input-type=module <<'NODE'
+                  import { existsSync, readFileSync } from 'node:fs';
+                  const html = readFileSync('dist/index.html', 'utf8');
+                  const paths = [...html.matchAll(/(?:href|src)="\/keyword-lab\/([^"]+)"/g)].map((match) => match[1]);
+                  if (html.includes('/src/main.jsx') || paths.length < 3 || paths.some((path) => !existsSync('dist/' + path))) throw Error('배포 파일 누락');
+                  NODE
+            - uses: actions/upload-pages-artifact@v4
+              with:
+                  path: dist
+    deploy:
+        needs: build
+        runs-on: ubuntu-latest
+        permissions:
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - name: 키워드랩 게시
+              id: deployment
+              uses: actions/deploy-pages@v4
