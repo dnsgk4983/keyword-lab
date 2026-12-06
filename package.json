@@ -7,7 +7,8 @@
         "dev": "vite --host 127.0.0.1 --port 5187 --strictPort",
         "build": "vite build",
         "preview": "vite preview --host 127.0.0.1 --port 5187 --strictPort",
-        "test": "node --test"
+        "test": "node --test",
+        "build:pages": "vite build --mode pages"
     },
     "dependencies": {
         "react": "19.3.1",

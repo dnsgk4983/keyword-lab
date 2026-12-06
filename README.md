@@ -20,5 +20,9 @@ Brave Search API를 쓸 수 있다면 .env.example을 .env로 복사하고 BRAVE
     npm run build
     npm run preview
 
-preview는 로컬 API를 포함합니다. dist만 정적 호스팅으로 올리면 자동 수집 API는 동작하지 않습니다.
+로컬 preview는 로컬 API를 포함합니다. GitHub Pages에서는 브라우저가 한국어 위키백과 공개 API에 직접 요청하고 등록된 출처를 함께 보여줍니다. Brave Search 키는 로컬 서버에서만 사용하며 브라우저 번들에 넣지 않습니다.
+
+    npm run build:pages
+
+GitHub Pages에는 소스가 아닌 dist의 내용을 게시합니다. 이 빌드의 기준 경로는 /keyword-lab/입니다.
 

@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '');
     const handler = create_research_handler({ key: process.env.BRAVE_SEARCH_API_KEY || env.BRAVE_SEARCH_API_KEY });
     return {
+        base: mode === 'pages' ? '/keyword-lab/' : '/',
         plugins: [
             react(),
             {

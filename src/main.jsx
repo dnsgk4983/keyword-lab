@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { normalize_query, parse_keywords, source_links } from '../shared/query.js';
 import KeywordAtlas from './keyword_atlas.jsx';
+import { research_on_pages } from './pages_research.js';
 import './styles.scss';
 
 const suggested = ['생일', '좋아하는 것', '싫어하는 것'];
@@ -67,9 +68,14 @@ function App() {
         const query = new URLSearchParams({ target: subject });
         keywords.forEach((term) => query.append('keyword', term));
         try {
-            const response = await fetch('/api/research?' + query, { signal: controller.signal });
-            if (!response.ok) throw Error('API unavailable');
-            const body = await response.json();
+            let body;
+            if (import.meta.env.MODE === 'pages') {
+                body = await research_on_pages(subject, keywords, controller.signal);
+            } else {
+                const response = await fetch('/api/research?' + query, { signal: controller.signal });
+                if (!response.ok) throw Error('API unavailable');
+                body = await response.json();
+            }
             if (!controller.signal.aborted) set_active({ ...next, ...body });
         } catch {
             if (!controller.signal.aborted) set_notice('자동 수집 서버에 연결하지 못했어요. 아래 검색 링크로 원문을 찾을 수 있어요.');
