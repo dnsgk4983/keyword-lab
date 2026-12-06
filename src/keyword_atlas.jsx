@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { group_broadcast_results } from '../shared/broadcast_sources.js';
 import { related_groups } from '../shared/relations.js';
 
 export default function KeywordAtlas({ target, groups }) {
     const [selection, set_selection] = useState(null);
-    const topics = useMemo(() => related_groups(target, groups), [target, groups]);
+    const topics = useMemo(() => related_groups(target, group_broadcast_results(groups), 10), [target, groups]);
     const topic = topics[selection?.group];
     const picked = topic?.terms.find((term) => term.key === selection?.key);
 

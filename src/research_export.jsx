@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { group_broadcast_results } from "../shared/broadcast_sources.js";
 import { keyword_counts, research_csv } from "../shared/research_csv.js";
 import "./research_export.scss";
 
@@ -58,7 +59,8 @@ async function make_png(target, counts, sources) {
     await document.fonts?.ready;
     const canvas = document.createElement("canvas");
     const width = 900;
-    const height = 208 + counts.length * 55 + (sources.length ? 64 + sources.length * 67 : 0);
+    const rows = Math.ceil(counts.length / 3);
+    const height = 208 + rows * 70 + (sources.length ? 64 + sources.length * 67 : 0);
     canvas.width = width * 2;
     canvas.height = height * 2;
     const ctx = canvas.getContext("2d");
@@ -80,18 +82,15 @@ async function make_png(target, counts, sources) {
     put("KEYWORD LAB / 결과 요약", 56, 70, 17, "#4b4f9d", 700);
     put(target, 56, 119, 34, "#20223d", 750);
     put("키워드별 출처 수 · 같은 링크는 한 번만 집계", 56, 156, 17, "#555b78");
-    const largest = Math.max(1, ...counts.map(({ count }) => count));
     counts.forEach(({ keyword, count }, index) => {
-        const y = 202 + index * 55;
-        put(keyword, 56, y, 18, "#20223d", 650, 230);
-        block(310, y - 14, 425, 14, "#edf0fa");
-        if (count) {
-            block(310, y - 14, 425 * count / largest, 14, "#6558d7");
-        }
-        put(count + "개", 755, y, 18, "#333765", 700);
+        const x = 56 + (index % 3) * 268;
+        const y = 177 + Math.floor(index / 3) * 70;
+        block(x, y, 252, 58, ["#eeecff", "#eaf3fc", "#f3eef8"][index % 3]);
+        put(keyword, x + 14, y + 22, 15, "#20223d", 650, 226);
+        put(count ? count + "건" : "미확인", x + 14, y + 43, 14, "#48477a", 700, 226);
     });
     if (sources.length) {
-        const y = 195 + counts.length * 55;
+        const y = 203 + rows * 70;
         put("주요 검색 결과", 56, y, 20, "#4b4f9d", 700);
         sources.forEach(({ context, label, title, description }, index) => {
             const row_y = y + 37 + index * 67;
@@ -109,9 +108,10 @@ async function make_png(target, counts, sources) {
 export default function Research_export({ target, groups = [], nameCandidates = [] }) {
     const [saving, set_saving] = useState(false);
     const [status, set_status] = useState("");
-    const counts = keyword_counts(groups);
-    const largest = Math.max(1, ...counts.map(({ count }) => count));
-    const total = counts.reduce((sum, { count }) => sum + count, 0);
+    const ranked = group_broadcast_results(groups).map((group) => ({ ...group, ...keyword_counts([group])[0] })).sort((a, b) => b.count - a.count);
+    const counts = ranked.map(({ keyword, count }) => ({ keyword, count }));
+    const distinct_sources = new Set(groups.flatMap(({ items = [] }) => items.map(({ url }) => url).filter(Boolean))).size;
+    const matched_topics = counts.filter(({ count }) => count > 0).length;
     const has_results = groups.some(({ items }) => items?.length) || nameCandidates.length > 0;
     const filename = "키워드랩_" + (String(target).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 70) || "검색결과");
 
@@ -127,7 +127,7 @@ export default function Research_export({ target, groups = [], nameCandidates = 
         set_saving(true);
         set_status("");
         try {
-            save_blob(await make_png(target, counts, representative_sources(groups, nameCandidates)), filename + ".png");
+            save_blob(await make_png(target, counts, representative_sources(ranked, nameCandidates)), filename + ".png");
             set_status("PNG 다운로드를 시작했어요.");
         } catch {
             set_status("이미지를 저장하지 못했어요. 다시 시도해 주세요.");
@@ -140,8 +140,9 @@ export default function Research_export({ target, groups = [], nameCandidates = 
         <section className="research_export" aria-label="검색 결과 요약과 내보내기">
             <header className="research_export_header">
                 <div>
-                    <h3>키워드별 출처</h3>
-                    <p>같은 링크는 키워드마다 한 번만 세었어요.</p>
+                    <p className="research_export_kicker">검색 리포트</p>
+                    <h3>{target} · 주제별 자료</h3>
+                    <p>출처 수를 보여줘요. 방송에서 언급된 횟수는 아니에요.</p>
                 </div>
                 <div className="research_export_actions">
                     <button type="button" disabled={!has_results} onClick={download_csv}>CSV 저장</button>
@@ -150,20 +151,29 @@ export default function Research_export({ target, groups = [], nameCandidates = 
                     </button>
                 </div>
             </header>
+            <div className="research_export_summary">
+                <div><span>자료가 있는 주제</span><strong>{matched_topics}<small> / {counts.length}</small></strong></div>
+                <div><span>전체 고유 출처</span><strong>{distinct_sources}<small>건</small></strong></div>
+            </div>
             {counts.length > 0 && (
-                <ul className="research_export_bars" aria-label="키워드별 출처 수">
-                    {counts.map(({ keyword, count }, index) => (
-                        <li key={keyword + index}>
-                            <span>{keyword}</span>
-                            <span className="research_export_track" aria-hidden="true">
-                                <span style={{ width: (100 * count / largest) + "%" }} />
-                            </span>
-                            <strong>{count}개</strong>
+                <ol className="research_export_topics" aria-label="주제별 출처 수 (많은 순)">
+                    {ranked.map(({ keyword, count, status: search_status, items }) => (
+                        <li key={keyword}>
+                            <div className="research_export_row">
+                                <span>{keyword}</span>
+                                <strong>{count ? count + "건" : search_status === "unavailable" ? "검색 실패" : "미확인"}</strong>
+                            </div>
+                            {count > 0 && <details>
+                                <summary>출처 보기</summary>
+                                <ul>{[...new Map(items.filter(({ url }) => url).map((item) => [item.url, item])).values()].map(({ title, url, label }) => (
+                                    <li key={url}><a href={url} target="_blank" rel="noreferrer">{title}</a><small>{label}</small></li>
+                                ))}</ul>
+                            </details>}
                         </li>
                     ))}
-                </ul>
+                </ol>
             )}
-            {!total && <p>연결된 키워드 출처가 아직 없어요.</p>}
+            {!distinct_sources && <p>연결된 키워드 출처가 아직 없어요.</p>}
             {nameCandidates.length > 0 && <p>이름 검색 결과 {nameCandidates.length}건은 키워드 집계에 포함되지 않아요.</p>}
             <p className="research_export_status" role="status">{status}</p>
         </section>

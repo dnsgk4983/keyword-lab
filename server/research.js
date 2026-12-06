@@ -1,4 +1,5 @@
 import { normalize_query, parse_keywords, source_label } from '../shared/query.js';
+import { discovery_topics } from '../shared/broadcast_sources.js';
 import { curated_sources } from './official.js';
 import { discover_public_names } from '../shared/public_names.js';
 
@@ -27,8 +28,8 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
         if (req.method !== 'GET') return send(405, { error: 'GET 요청만 지원해요.' });
         const params = new URL(req.url, 'http://localhost').searchParams;
         const target = normalize_query(params.get('target'));
-        const keywords = parse_keywords(params.getAll('keyword'));
-        if (!keywords.length) keywords.push('개요');
+        const supplied = parse_keywords(params.getAll('keyword'));
+        const keywords = discovery_topics(target, supplied.length ? supplied : ['개요'], curated_sources);
         if (!target || target.length > 90) {
             return send(400, { error: '대상과 키워드를 입력해 주세요.' });
         }
@@ -65,7 +66,8 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
         const name_candidates = !names_task && groups.some((group) => !group.items.length)
             ? await discover_public_names(target, { fetch_fn })
             : [];
-        return send(200, { provider, groups, name_candidates });
+        const has_broadcasts = groups.some(({ items }) => items.some(({ category }) => category));
+        return send(200, { provider, groups, name_candidates, has_broadcasts });
     };
 }
 

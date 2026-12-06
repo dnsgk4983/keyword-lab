@@ -1,4 +1,5 @@
 import { normalize_query } from '../shared/query.js';
+import { broadcast_sources } from '../shared/broadcast_sources.js';
 
 const roster = [
     ["yuni","아야츠노 유니","5월 21일","150cm","아르냥",["유니","Ayatsuno Yuni"]],
@@ -34,6 +35,8 @@ const fields = [
 export function curated_sources(target, keyword) {
     const topic = lookup_key(keyword);
     const member = profiles.get(lookup_key(target));
+    const broadcasts = broadcast_sources(target, keyword);
+    if (broadcasts.length) return broadcasts;
     if (!member) return [];
     const [slug, name] = member;
     const rows = fields.filter(([, aliases, index]) => member[index] && (topic === '개요' || aliases.includes(topic)));

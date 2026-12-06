@@ -1,3 +1,4 @@
+import { discovery_topics } from '../shared/broadcast_sources.js';
 import { curated_sources } from '../server/official.js';
 import { source_label } from '../shared/query.js';
 import { discover_public_names } from '../shared/public_names.js';
@@ -7,6 +8,7 @@ function plain_text(html) {
 }
 
 export async function research_on_pages(target, keywords, signal) {
+    keywords = discovery_topics(target, keywords, curated_sources);
     const names_task = keywords.includes('개요') ? discover_public_names(target, { signal }) : null;
     const groups = await Promise.all(keywords.map(async (keyword) => {
         const registered = curated_sources(target, keyword);
@@ -45,5 +47,6 @@ export async function research_on_pages(target, keywords, signal) {
     const name_candidates = !names_task && groups.some((group) => !group.items.length)
         ? await discover_public_names(target, { signal })
         : [];
-    return { provider: '한국어 위키백과', groups, name_candidates };
+    const has_broadcasts = groups.some(({ items }) => items.some(({ category }) => category));
+    return { provider: '한국어 위키백과', groups, name_candidates, has_broadcasts };
 }

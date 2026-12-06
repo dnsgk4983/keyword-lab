@@ -132,7 +132,8 @@ function App() {
     }
 
     const group_for = (term) => active?.groups.find((group) => group.keyword === term);
-    const source_count = active?.groups.reduce((sum, group) => sum + group.items.length, 0) ?? 0;
+    const result_keywords = active?.groups.length ? active.groups.map(({ keyword }) => keyword) : (active?.keywords ?? []);
+    const source_count = new Set(active?.groups.flatMap((group) => group.items.map(({ url }) => url)) ?? []).size;
 
     return (
         <div className="lab">
@@ -190,7 +191,7 @@ function App() {
                         <h2>{active?.target ?? '검색 결과'}</h2>
                         <p className="muted" role="status">{!active ? '검색하면 여기에 키워드별 출처가 표시돼요.'
                             : busy ? '키워드별 출처를 찾고 있어요.'
-                            : notice || (active.keywords.length + '개 키워드 · 자료 ' + source_count + '건 · 자동 검색: ' + active.provider)}</p>
+                            : notice || (result_keywords.length + '개 주제 · 출처 ' + source_count + '건 · 자동 검색: ' + active.provider + (active.has_broadcasts ? ' · 방송 표본 포함' : ''))}</p>
                     </div>
                     <div className="search_track" aria-hidden="true">{busy && <span />}</div>
                     {active && <>
@@ -208,7 +209,7 @@ function App() {
                         <section id="panel_sources" role={!busy && !notice ? 'tabpanel' : undefined}
                             aria-labelledby={!busy && !notice ? 'tab_sources' : undefined} tabIndex={!busy && !notice ? 0 : undefined} hidden={result_tab !== 'sources'}>
                             <nav className="result_index" aria-label="결과 바로가기">
-                                {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
+                                {result_keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
                             </nav>
                             {!!active.name_candidates?.length && <aside className="result_group name_candidates" aria-label="이름으로 찾은 후보">
                                 <div className="group_title"><h3>이름으로 찾은 후보</h3></div>
@@ -222,9 +223,10 @@ function App() {
                                     </li>)}
                                 </ul>
                             </aside>}
-                            {active.keywords.includes('개요') && !busy && <p className="muted">개요에는 이름이 같은 공개 자료가 포함돼요. 다른 사람의 자료일 수 있어요.</p>}
+                            {active.has_broadcasts && !busy && <p className="muted">방송 키워드는 확인한 공개 영상의 제목과 분류를 기준으로 정리했어요. 전체 방송 기록이나 언급 빈도는 아니에요.</p>}
+                            {result_keywords.includes('개요') && !busy && <p className="muted">개요에는 이름이 같은 공개 자료가 포함돼요. 다른 사람의 자료일 수 있어요.</p>}
                             <div className="result_list">
-                                {active.keywords.map((term, index) => {
+                                {result_keywords.map((term, index) => {
                                     const group = group_for(term);
                                     return <article className="result_group" key={term} id={'result_' + index} tabIndex={-1}>
                                         <div className="group_title">
@@ -240,7 +242,7 @@ function App() {
                                                 {item.label.includes('영상') ? '영상 열기' : '원문 열기'}
                                                 <span>새 탭</span>
                                             </a>
-                                        </li>)}</ul> : !busy && <p className="muted">{group?.status === 'empty' ? '현재 검색 범위에서 자료를 찾지 못했어요.' : '자동 검색을 완료하지 못했어요.'}</p>}
+                                        </li>)}</ul> : !busy && <p className="muted">{group?.status === 'empty' ? '자동 검색과 등록 자료에서 찾지 못했어요. 외부 검색 링크는 별도로 열 수 있어요.' : '자동 검색을 완료하지 못했어요.'}</p>}
                                         <div className="external_search">
                                             <p>다른 사이트에서 검색 <small>새 탭</small></p>
                                             <div className="links" role="group" aria-label={term + ' 직접 검색'}>
