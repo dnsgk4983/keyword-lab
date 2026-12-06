@@ -27,8 +27,10 @@ jobs:
             - name: 배포 파일 확인
               run: |
                   node --input-type=module <<'NODE'
-                  import { existsSync, readFileSync } from 'node:fs';
+                  import { existsSync, readFileSync, readdirSync } from 'node:fs';
                   const html = readFileSync('dist/index.html', 'utf8');
+                  const files = readdirSync('dist', { recursive: true });
+                  if (files.some((path) => /\.map$|\.jsx$/u.test(path))) throw Error('원본 소스 또는 소스맵이 포함됐습니다.');
                   const paths = [...html.matchAll(/(?:href|src)="\/keyword-lab\/([^"]+)"/g)].map((match) => match[1]);
                   if (html.includes('/src/main.jsx') || paths.length < 3 || paths.some((path) => !existsSync('dist/' + path))) throw Error('배포 파일 누락');
                   NODE

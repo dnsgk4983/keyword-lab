@@ -1,5 +1,6 @@
 import { normalize_query, parse_keywords, source_label } from '../shared/query.js';
 import { curated_sources } from './official.js';
+import { discover_public_names } from '../shared/public_names.js';
 
 function plain(value) {
     return String(value ?? '').replace(/<[^>]+>/gu, '').replace(/&quot;/gu, '"')
@@ -27,13 +28,19 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
         const params = new URL(req.url, 'http://localhost').searchParams;
         const target = normalize_query(params.get('target'));
         const keywords = parse_keywords(params.getAll('keyword'));
-        if (!target || target.length > 90 || keywords.length === 0) {
+        if (!keywords.length) keywords.push('개요');
+        if (!target || target.length > 90) {
             return send(400, { error: '대상과 키워드를 입력해 주세요.' });
         }
         const provider = key ? 'Brave Search' : '한국어 위키백과';
+        const names_task = keywords.includes('개요') ? discover_public_names(target, { fetch_fn }) : null;
         const groups = await Promise.all(keywords.map(async (keyword) => {
-            const query = '"' + target.replaceAll('"', '') + '" ' + keyword;
+            const query = '"' + target.replaceAll('"', '') + '"' + (keyword === '개요' ? '' : ' ' + keyword);
             const official = curated_sources(target, keyword);
+            if (keyword === '개요') {
+                const items = [...official, ...(await names_task)];
+                return { keyword, status: items.length ? 'matches' : 'empty', items };
+            }
             try {
                 const wiki = new URL('https://ko.wikipedia.org/w/api.php');
                 wiki.search = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '5', format: 'json' });
@@ -55,7 +62,10 @@ export function create_research_handler({ key, fetch_fn = fetch } = {}) {
                 return { keyword, status: official.length ? 'matches' : 'unavailable', items: official };
             }
         }));
-        return send(200, { provider, groups });
+        const name_candidates = !names_task && groups.some((group) => !group.items.length)
+            ? await discover_public_names(target, { fetch_fn })
+            : [];
+        return send(200, { provider, groups, name_candidates });
     };
 }
 

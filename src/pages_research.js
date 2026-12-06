@@ -1,19 +1,25 @@
 import { curated_sources } from '../server/official.js';
 import { source_label } from '../shared/query.js';
+import { discover_public_names } from '../shared/public_names.js';
 
 function plain_text(html) {
     return new DOMParser().parseFromString(String(html ?? ''), 'text/html').body.textContent.trim();
 }
 
 export async function research_on_pages(target, keywords, signal) {
+    const names_task = keywords.includes('개요') ? discover_public_names(target, { signal }) : null;
     const groups = await Promise.all(keywords.map(async (keyword) => {
         const registered = curated_sources(target, keyword);
+        if (keyword === '개요') {
+            const items = [...registered, ...(await names_task)];
+            return { keyword, status: items.length ? 'matches' : 'empty', items };
+        }
         try {
             const url = new URL('https://ko.wikipedia.org/w/api.php');
             url.search = new URLSearchParams({
                 action: 'query',
                 list: 'search',
-                srsearch: '"' + target.replaceAll('"', '') + '" ' + keyword,
+                srsearch: '"' + target.replaceAll('"', '') + '"' + (keyword === '개요' ? '' : ' ' + keyword),
                 srlimit: '5',
                 format: 'json',
                 origin: '*'
@@ -36,5 +42,8 @@ export async function research_on_pages(target, keywords, signal) {
             return { keyword, status: registered.length ? 'matches' : 'unavailable', items: registered };
         }
     }));
-    return { provider: '한국어 위키백과', groups };
+    const name_candidates = !names_task && groups.some((group) => !group.items.length)
+        ? await discover_public_names(target, { signal })
+        : [];
+    return { provider: '한국어 위키백과', groups, name_candidates };
 }

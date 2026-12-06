@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { normalize_query, parse_keywords, source_links } from '../shared/query.js';
 import KeywordAtlas from './keyword_atlas.jsx';
+import ResearchExport from './research_export.jsx';
 import { research_on_pages } from './pages_research.js';
 import './styles.scss';
 
@@ -9,7 +10,8 @@ const suggested = ['생일', '좋아하는 것', '싫어하는 것'];
 const history_key = 'keyword_lab_recents_v1';
 const result_tabs = [
     { id: 'sources', text: '검색 결과' },
-    { id: 'atlas', text: '키워드 정리' }
+    { id: 'atlas', text: '키워드 정리' },
+    { id: 'export', text: '차트·저장' }
 ];
 
 function read_history() {
@@ -52,12 +54,13 @@ function App() {
     async function submit(event) {
         event.preventDefault();
         const subject = normalize_query(target);
-        if (!subject || !keywords.length) return;
+        if (!subject) return;
+        const searched = keywords.length ? keywords : ['개요'];
         running.current?.abort();
         const controller = new AbortController();
         running.current = controller;
-        const next = { target: subject, keywords };
-        const unique = [next, ...history.filter((row) => row.target !== subject || row.keywords.join() !== keywords.join())].slice(0, 8);
+        const next = { target: subject, keywords: searched };
+        const unique = [next, ...history.filter((row) => row.target !== subject || row.keywords.join() !== searched.join())].slice(0, 8);
         set_history(unique);
         save_history(unique);
         set_history_notice('');
@@ -66,11 +69,11 @@ function App() {
         set_notice('');
         set_active({ ...next, groups: [] });
         const query = new URLSearchParams({ target: subject });
-        keywords.forEach((term) => query.append('keyword', term));
+        searched.forEach((term) => query.append('keyword', term));
         try {
             let body;
             if (import.meta.env.MODE === 'pages') {
-                body = await research_on_pages(subject, keywords, controller.signal);
+                body = await research_on_pages(subject, searched, controller.signal);
             } else {
                 const response = await fetch('/api/research?' + query, { signal: controller.signal });
                 if (!response.ok) throw Error('API unavailable');
@@ -152,10 +155,10 @@ function App() {
                         </div>
                         <label htmlFor="target">캐릭터</label>
                         <input id="target" value={target} onChange={(event) => set_target(event.target.value)} placeholder="이름 또는 활동명" maxLength={90} required />
-                        <label htmlFor="keywords">키워드 <small>{keywords.length}/6 · 쉼표로 구분</small></label>
-                        <textarea id="keywords" value={keyword_text} onChange={(event) => set_keyword_text(event.target.value)} placeholder="생일, 좋아하는 것, 싫어하는 것" rows={3} maxLength={450} required />
+                        <label htmlFor="keywords">키워드 (선택) <small>{keywords.length}/6 · 쉼표로 구분</small></label>
+                        <textarea id="keywords" value={keyword_text} onChange={(event) => set_keyword_text(event.target.value)} placeholder="생일, 좋아하는 것, 싫어하는 것" rows={3} maxLength={450} />
                         {!!keywords.length && <div className="chips" aria-label="입력한 키워드">{keywords.map((term) => <span key={term}>{term}</span>)}</div>}
-                        <button className={'run' + (busy ? ' is_searching' : '')} disabled={busy || !normalize_query(target) || !keywords.length}>
+                        <button className={'run' + (busy ? ' is_searching' : '')} disabled={busy || !normalize_query(target)}>
                             {busy && <span className="search_spinner" aria-hidden="true" />}
                             {busy ? '키워드 검색 중…' : '키워드 검색'}
                         </button>
@@ -199,11 +202,27 @@ function App() {
                         {!busy && !notice && <section role="tabpanel" id="panel_atlas" aria-labelledby="tab_atlas" tabIndex={0} hidden={result_tab !== 'atlas'}>
                             <KeywordAtlas target={active.target} groups={active.groups} />
                         </section>}
+                        {!busy && !notice && <section role="tabpanel" id="panel_export" aria-labelledby="tab_export" tabIndex={0} hidden={result_tab !== 'export'}>
+                            <ResearchExport target={active.target} groups={active.groups} nameCandidates={active.name_candidates ?? []} />
+                        </section>}
                         <section id="panel_sources" role={!busy && !notice ? 'tabpanel' : undefined}
                             aria-labelledby={!busy && !notice ? 'tab_sources' : undefined} tabIndex={!busy && !notice ? 0 : undefined} hidden={result_tab !== 'sources'}>
                             <nav className="result_index" aria-label="결과 바로가기">
                                 {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
                             </nav>
+                            {!!active.name_candidates?.length && <aside className="result_group name_candidates" aria-label="이름으로 찾은 후보">
+                                <div className="group_title"><h3>이름으로 찾은 후보</h3></div>
+                                <p className="muted">키워드 자료와는 별개예요. 동명이인일 수 있으니 원문에서 확인해 주세요.</p>
+                                <ul>
+                                    {active.name_candidates.map((item) => <li key={item.url}>
+                                        <small>{item.label}</small>
+                                        <h4>{item.title}</h4>
+                                        {item.description && <p>{item.description}</p>}
+                                        <a className="source_open" href={item.url} target="_blank" rel="noreferrer">원문 열기 <span>새 탭</span></a>
+                                    </li>)}
+                                </ul>
+                            </aside>}
+                            {active.keywords.includes('개요') && !busy && <p className="muted">개요에는 이름이 같은 공개 자료가 포함돼요. 다른 사람의 자료일 수 있어요.</p>}
                             <div className="result_list">
                                 {active.keywords.map((term, index) => {
                                     const group = group_for(term);

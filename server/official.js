@@ -1,30 +1,63 @@
 import { normalize_query } from '../shared/query.js';
 
-const mary_names = new Set(['토키노메리', 'tokinomary']);
-const profile_url = 'https://stellive.me/mary';
+const roster = [
+    ["yuni","아야츠노 유니","5월 21일","150cm","아르냥",["유니","Ayatsuno Yuni"]],
+    ["hina","시라유키 히나","1월 5일","156cm","해둥이",["히나","Shirayuki Hina"]],
+    ["mashiro","네네코 마시로","2월 22일","160cm","마로",["마시로","Neneko Mashiro"]],
+    ["lize","아카네 리제","10월 1일","165cm","피엔나",["리제","Akane Lize"]],
+    ["tabi","아라하시 타비","9월 7일","150cm","뿡댕이",["타비","Arahashi Tabi"]],
+    ["shibuki","텐코 시부키","3월 21일","157cm","이나리",["시부키","부키","Tenko Shibuki"]],
+    ["rin","아오쿠모 린","5월 3일","160cm","쿠리미",["Aokumo Rin"]],
+    ["nana","하나코 나나","8월 7일","142cm","페토",["Hanako Nana"]],
+    ["riko","유즈하 리코","4월 13일","158cm","치코",["Yuzuha Riko"]],
+    ["toa","시즈키 토아","11월 22일","157cm","부마",["시즈키토아","Shizuki Toa"]],
+    ["rang","코가네 랑","8월 22일","145cm","호치",["Kogane Rang"]],
+    ["hiyori","하나요 히요리","3월 31일","161cm","도리",["Hanayo Hiyori"]],
+    ["mary","토키노 메리","6월 13일","159cm","단추",["Tokino Mary"]],
+    ["huya","사키하네 후야","7월 7일",null,"바쿠",["Sakihane Huya"]],
+];
+
+function lookup_key(value) {
+    return normalize_query(value).toLocaleLowerCase('ko-KR').replaceAll(' ', '');
+}
+
+const profiles = new Map(roster.flatMap((row) => [row[1], ...row[5]].map((alias) => [lookup_key(alias), row])));
 const fan_url = 'https://d.namu.moe/w/토키노%20메리';
 const video_url = 'https://www.youtube.com/watch?v=q4ABdGflPbc';
 
-const profile_fields = [
-    [['생일', '생년월일', 'birthday'], '공식 프로필에 생일은 6월 13일로 표기돼요.', '6월 13일'],
-    [['키', '신장', 'height'], '공식 프로필에 키는 159cm로 표기돼요.', '159cm'],
-    [['팬네임', '팬덤명', '팬이름'], '공식 프로필에 팬네임은 단추로 표기돼요.', '단추']
+const fields = [
+    ['생일', ['생일', '생년월일', 'birthday'], 2],
+    ['키', ['키', '신장', 'height'], 3],
+    ['팬네임', ['팬네임', '팬덤명', '팬이름'], 4]
 ];
 
 export function curated_sources(target, keyword) {
-    const name = normalize_query(target).toLowerCase().replaceAll(' ', '');
-    const topic = normalize_query(keyword).toLowerCase().replaceAll(' ', '');
-    if (!mary_names.has(name)) return [];
-    const profile = profile_fields.find(([aliases]) => aliases.includes(topic));
-    if (profile) {
+    const topic = lookup_key(keyword);
+    const member = profiles.get(lookup_key(target));
+    if (!member) return [];
+    const [slug, name] = member;
+    const rows = fields.filter(([, aliases, index]) => member[index] && (topic === '개요' || aliases.includes(topic)));
+    if (rows.length) {
         return [{
-            title: '토키노 메리 공식 프로필',
-            description: profile[1],
-            terms: [profile[2]],
-            url: profile_url,
+            title: name + ' 공식 프로필',
+            description: rows.map(([label, , index]) => label + ': ' + member[index]).join(' · '),
+            terms: rows.map(([, , index]) => member[index]),
+            url: 'https://stellive.me/' + slug,
             label: '공식 프로필'
         }];
     }
+    const dislikes = ['싫어하는것', '싫어하는거', '불호', 'dislikes'].includes(topic);
+    const likes = ['좋아하는것', '좋아하는거', '취향', '좋아하는음식', 'likes'].includes(topic);
+    if (slug === 'shibuki' && (dislikes || likes)) {
+        return [{
+            title: '텐코 시부키 · 취향',
+            description: dislikes ? '팬 위키에는 와사비와 겨자를 좋아하지 않는다고 정리돼 있어요.' : '팬 위키에는 유부초밥을 특히 좋아한다고 정리돼 있어요.',
+            url: 'https://www.namu.moe/w/텐코%20시부키',
+            label: '팬 위키 · 원본 발언 미확인',
+            terms: dislikes ? ['와사비', '겨자'] : ['유부초밥']
+        }];
+    }
+    if (slug !== 'mary') return [];
     if (['x', '트위터', 'sns'].includes(topic)) {
         return [{
             title: '토키노 메리 X 계정',
@@ -41,8 +74,6 @@ export function curated_sources(target, keyword) {
             label: '본인 채널 · 치지직'
         }];
     }
-    const dislikes = ['싫어하는것', '싫어하는거', '불호', 'dislikes'].includes(topic);
-    const likes = ['좋아하는것', '좋아하는거', '취향', '좋아하는음식', 'likes'].includes(topic);
     if (!likes && !dislikes) return [];
     return [{
         title: '토키노 메리 · 성격 및 취향',

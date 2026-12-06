@@ -1,0 +1,118 @@
+.research_export {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    margin-block: 20px;
+    padding: clamp(16px, 3vw, 26px);
+    border: 1px solid var(--line, #e3e4f4);
+    border-radius: 18px;
+    background: var(--surface, #fff);
+    color: var(--ink, #20223d);
+
+    h3,
+    p {
+        margin: 0;
+    }
+
+    h3 {
+        font-size: 1.125rem;
+    }
+
+    p {
+        color: var(--muted, #555b78);
+        font-size: 0.875rem;
+    }
+
+    .research_export_status:empty {
+        display: none;
+    }
+}
+
+.research_export_header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 18px;
+
+    p {
+        margin-top: 4px;
+    }
+}
+
+.research_export_actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    button {
+        min-height: 40px;
+        padding: 8px 14px;
+        border: 1px solid var(--line, #d9ddf1);
+        border-radius: 9px;
+        background: var(--soft, #f3f4fc);
+        color: var(--ink, #20223d);
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 650;
+        cursor: pointer;
+        transition: border-color 180ms ease, background-color 180ms ease;
+
+        &:hover:not(:disabled) {
+            border-color: var(--accent, #6558d7);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent, #6558d7);
+            outline-offset: 2px;
+        }
+
+        &:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+    }
+}
+
+.research_export_bars {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(2rem, 2fr) 3rem;
+        align-items: center;
+        gap: 8px;
+        overflow-wrap: anywhere;
+        font-size: 0.875rem;
+    }
+
+    strong {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+.research_export_track {
+    display: block;
+    overflow: hidden;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--soft, #edf0fa);
+
+    > span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent, #6558d7);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .research_export_actions button {
+        transition: none;
+    }
+}
