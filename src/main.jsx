@@ -1,11 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { normalize_query, parse_keywords, source_links } from '../shared/query.js';
-import RelationMap from './relation_map.jsx';
+import KeywordAtlas from './keyword_atlas.jsx';
 import './styles.scss';
 
 const suggested = ['생일', '좋아하는 것', '싫어하는 것'];
 const history_key = 'keyword_lab_recents_v1';
+const result_tabs = [
+    { id: 'sources', text: '검색 결과' },
+    { id: 'atlas', text: '키워드 정리' }
+];
 
 function read_history() {
     try {
@@ -37,6 +41,7 @@ function App() {
     const [history_notice, set_history_notice] = useState('');
     const history_ref = useRef(null);
     const [active, set_active] = useState(null);
+    const [result_tab, set_result_tab] = useState('sources');
     const [busy, set_busy] = useState(false);
     const [notice, set_notice] = useState('');
     const running = useRef(null);
@@ -56,6 +61,7 @@ function App() {
         save_history(unique);
         set_history_notice('');
         set_busy(true);
+        set_result_tab('sources');
         set_notice('');
         set_active({ ...next, groups: [] });
         const query = new URLSearchParams({ target: subject });
@@ -85,6 +91,16 @@ function App() {
             const next = buttons?.[Math.min(index ?? 0, buttons.length - 1)];
             (next ?? history_ref.current)?.focus({ preventScroll: true });
         });
+    }
+
+    function switch_tab_with_key(event) {
+        const index = result_tabs.findIndex((tab) => tab.id === result_tab);
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? result_tabs.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + result_tabs.length) % result_tabs.length;
+        set_result_tab(result_tabs[next].id);
+        document.getElementById('tab_' + result_tabs[next].id)?.focus();
     }
 
     function jump_to_result(event, index) {
@@ -169,38 +185,48 @@ function App() {
                     </div>
                     <div className="search_track" aria-hidden="true">{busy && <span />}</div>
                     {active && <>
-                        {!busy && !notice && <RelationMap target={active.target} groups={active.groups} />}
-                        <nav className="result_index" aria-label="결과 바로가기">
-                            {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
-                        </nav>
-                        <div className="result_list">
-                            {active.keywords.map((term, index) => {
-                                const group = group_for(term);
-                                return <article className="result_group" key={term} id={'result_' + index} tabIndex={-1}>
-                                    <div className="group_title">
-                                        <h3>{term}</h3>
-                                        <span className="result_badge">{busy ? '검색 중' : group?.items.length ? '자료 ' + group.items.length + '건' : group?.status === 'empty' ? '자료 없음' : '검색 실패'}</span>
-                                    </div>
-                                    {group?.items.length ? <ul>{group.items.map((item) => <li key={item.url}>
-                                        <small>{item.label}</small>
-                                        <h4>{item.title}</h4>
-                                        <p>{item.description}</p>
-                                        <a className="source_open" href={item.url} target="_blank" rel="noreferrer"
-                                            aria-label={item.title + ' 원문 열기 (새 탭)'}>
-                                            {item.label.includes('영상') ? '영상 열기' : '원문 열기'}
-                                            <span>새 탭</span>
-                                        </a>
-                                    </li>)}</ul> : !busy && <p className="muted">{group?.status === 'empty' ? '현재 검색 범위에서 자료를 찾지 못했어요.' : '자동 검색을 완료하지 못했어요.'}</p>}
-                                    <div className="external_search">
-                                        <p>다른 사이트에서 검색 <small>새 탭</small></p>
-                                        <div className="links" role="group" aria-label={term + ' 직접 검색'}>
-                                            {source_links(active.target, term).map((source) => <a key={source.name} href={source.url} target="_blank" rel="noreferrer"
-                                                aria-label={term + ' · ' + source.name + '에서 검색 (새 탭)'}>{source.name === '웹' ? 'Google' : source.name}</a>)}
+                        {!busy && !notice && <div className="result_tabs" role="tablist" aria-label="결과 보기" onKeyDown={switch_tab_with_key}>
+                            {result_tabs.map((tab) => <button key={tab.id} type="button" className="result_tab" role="tab" id={'tab_' + tab.id}
+                                aria-controls={'panel_' + tab.id} aria-selected={result_tab === tab.id} tabIndex={result_tab === tab.id ? 0 : -1}
+                                onClick={() => set_result_tab(tab.id)}>{tab.text}</button>)}
+                        </div>}
+                        {!busy && !notice && <section role="tabpanel" id="panel_atlas" aria-labelledby="tab_atlas" tabIndex={0} hidden={result_tab !== 'atlas'}>
+                            <KeywordAtlas target={active.target} groups={active.groups} />
+                        </section>}
+                        <section id="panel_sources" role={!busy && !notice ? 'tabpanel' : undefined}
+                            aria-labelledby={!busy && !notice ? 'tab_sources' : undefined} tabIndex={!busy && !notice ? 0 : undefined} hidden={result_tab !== 'sources'}>
+                            <nav className="result_index" aria-label="결과 바로가기">
+                                {active.keywords.map((term, index) => <a key={term} href={'#result_' + index} onClick={(event) => jump_to_result(event, index)}>{term}<span>{busy ? '…' : (group_for(term)?.items.length ?? 0)}</span></a>)}
+                            </nav>
+                            <div className="result_list">
+                                {active.keywords.map((term, index) => {
+                                    const group = group_for(term);
+                                    return <article className="result_group" key={term} id={'result_' + index} tabIndex={-1}>
+                                        <div className="group_title">
+                                            <h3>{term}</h3>
+                                            <span className="result_badge">{busy ? '검색 중' : group?.items.length ? '자료 ' + group.items.length + '건' : group?.status === 'empty' ? '자료 없음' : '검색 실패'}</span>
                                         </div>
-                                    </div>
-                                </article>;
-                            })}
-                        </div>
+                                        {group?.items.length ? <ul>{group.items.map((item) => <li key={item.url}>
+                                            <small>{item.label}</small>
+                                            <h4>{item.title}</h4>
+                                            <p>{item.description}</p>
+                                            <a className="source_open" href={item.url} target="_blank" rel="noreferrer"
+                                                aria-label={item.title + ' 원문 열기 (새 탭)'}>
+                                                {item.label.includes('영상') ? '영상 열기' : '원문 열기'}
+                                                <span>새 탭</span>
+                                            </a>
+                                        </li>)}</ul> : !busy && <p className="muted">{group?.status === 'empty' ? '현재 검색 범위에서 자료를 찾지 못했어요.' : '자동 검색을 완료하지 못했어요.'}</p>}
+                                        <div className="external_search">
+                                            <p>다른 사이트에서 검색 <small>새 탭</small></p>
+                                            <div className="links" role="group" aria-label={term + ' 직접 검색'}>
+                                                {source_links(active.target, term).map((source) => <a key={source.name} href={source.url} target="_blank" rel="noreferrer"
+                                                    aria-label={term + ' · ' + source.name + '에서 검색 (새 탭)'}>{source.name === '웹' ? 'Google' : source.name}</a>)}
+                                            </div>
+                                        </div>
+                                    </article>;
+                                })}
+                            </div>
+                        </section>
                     </>}
                 </section>
             </main>
